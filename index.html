@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>專業萬用條碼產生器</title>
+    
+    <!-- 引入 Tailwind CSS 進行快速排版 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入外部套件 -->
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/docx@8.2.3/build/index.js"></script>
+
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif, 'Noto Sans TC'; background-color: #e5e7eb; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* A4 預覽樣式 */
+        .page-container {
+            background-color: white;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            margin: 0 auto 20px auto;
+            position: relative;
+            box-sizing: border-box;
+            overflow: hidden;
+            transform-origin: top center;
+        }
+        
+        .exporting .page-container { transform: none !important; }
+
+        /* 自訂滑桿樣式 */
+        input[type=range] {
+            height: 6px;
+            background: #d1d5db;
+            border-radius: 4px;
+            appearance: none;
+            outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            transition: background .15s ease-in-out;
+        }
+        input[type=range]::-webkit-slider-thumb:hover { background: #1d4ed8; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-blue-800 text-white p-3 shadow-md flex justify-between items-center z-20 shrink-0">
+        <h1 class="text-lg font-bold flex items-center tracking-wide">
+            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+            萬用條碼排版產生器
+        </h1>
+        <div class="text-xs opacity-80">自動等差運算 • 滑桿排版控制 • 支援 PDF/DOCX</div>
+    </header>
+
+    <!-- 主要操作區 -->
+    <main class="flex-1 flex overflow-hidden relative">
+        
+        <!-- ================= 左側：資料輸入區 ================= -->
+        <aside id="sidebarL" class="w-80 transition-[width] duration-300 overflow-hidden shrink-0 bg-white border-r border-gray-200 shadow-sm relative z-10 flex flex-col">
+            <div class="w-80 h-full flex flex-col">
+                <div class="p-4 border-b border-gray-100 bg-gray-50 shrink-0">
+                    <h2 class="font-bold text-gray-800 mb-1">1. 條碼資料輸入</h2>
+                    <p class="text-xs text-gray-500 mb-3">每行一筆，最多支援 100 筆獨立資料。</p>
+                    
+                    <div class="flex items-end gap-2 mb-1">
+                        <div class="flex-1">
+                            <label class="block text-xs font-medium text-gray-600 mb-1">自動生成總筆數</label>
+                            <input type="number" id="autoCount" value="30" min="3" max="100" class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <button onclick="generateSequence()" class="bg-blue-50 text-blue-700 hover:bg-blue-100 px-3 py-1.5 rounded text-sm font-bold transition-colors border border-blue-200 whitespace-nowrap shadow-sm">
+                            ✨ 等差補齊
+                        </button>
+                    </div>
+                </div>
+                <textarea id="barcodeData" class="flex-1 w-full p-4 resize-none focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 text-sm font-mono leading-relaxed" placeholder="例如：&#10;BOAI01&#10;BOAI03&#10;BOAI05&#10;&#10;(輸入前三行後，點擊上方按鈕即可自動補齊)"></textarea>
+            </div>
+        </aside>
+
+        <!-- 左側收合按鈕 -->
+        <button onclick="toggleLeft()" class="absolute left-80 top-1/2 -translate-y-1/2 -ml-3 z-20 bg-white border border-gray-300 rounded-full p-1.5 shadow-md hover:bg-gray-50 transition-all duration-300" id="btnToggleL">
+            <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="iconToggleL"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+        </button>
+
+
+        <!-- ================= 中間：即時預覽區 ================= -->
+        <section class="flex-1 bg-gray-200 p-6 overflow-y-auto no-scrollbar relative" id="previewWrapper">
+            <div id="previewContainer" class="flex flex-col items-center">
+                <!-- A4 頁面將透過 JavaScript 動態生成 -->
+            </div>
+        </section>
+
+
+        <!-- 右側收合按鈕 -->
+        <button onclick="toggleRight()" class="absolute right-80 top-1/2 -translate-y-1/2 -mr-3 z-20 bg-white border border-gray-300 rounded-full p-1.5 shadow-md hover:bg-gray-50 transition-all duration-300" id="btnToggleR">
+            <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="iconToggleR"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+        </button>
+
+        <!-- ================= 右側：排版參數與匯出區 ================= -->
+        <aside id="sidebarR" class="w-80 transition-[width] duration-300 overflow-hidden shrink-0 bg-white border-l border-gray-200 shadow-sm relative z-10 flex flex-col">
+            <div class="w-80 h-full overflow-y-auto p-5 text-sm space-y-6">
+                
+                <!-- 紙張與版面設定 -->
+                <div>
+                    <h3 class="font-bold text-gray-800 mb-3 flex items-center border-b pb-2">
+                        <span class="bg-gray-100 p-1 rounded mr-2">📄</span> 2. 版面與排版 (滑桿調整)
+                    </h3>
+                    
+                    <div class="space-y-4">
+                        <!-- 紙張方向 -->
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1 font-medium">紙張方向</label>
+                            <select id="orientation" class="w-full border rounded px-2 py-1.5 bg-gray-50" onchange="debounceRender()">
+                                <option value="p">直式 (Portrait)</option>
+                                <option value="l">橫式 (Landscape)</option>
+                            </select>
+                        </div>
+                        
+                        <!-- 組合模式 -->
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1 font-medium">資料組合模式</label>
+                            <select id="repeatMode" class="w-full border rounded px-2 py-1.5 bg-gray-50" onchange="debounceRender()">
+                                <option value="1">單一模式 (每筆印 1 次)</option>
+                                <option value="2">二合一模式 (每列重複 2 次)</option>
+                                <option value="4">四合一模式 (每列重複 4 次)</option>
+                            </select>
+                        </div>
+
+                        <!-- 統一邊界 -->
+                        <div>
+                            <div class="flex justify-between items-center mb-1">
+                                <label class="text-xs text-gray-600 font-medium">紙張邊界 (四邊統一)</label>
+                                <span id="valMargin" class="text-xs font-bold text-blue-600">15 mm</span>
+                            </div>
+                            <input type="range" id="margin" min="0" max="50" value="15" class="w-full" oninput="updateVal('valMargin', this.value, ' mm'); debounceRender()">
+                        </div>
+
+                        <!-- 欄數與列數 -->
+                        <div class="bg-blue-50 rounded p-3 border border-blue-100">
+                            <div class="mb-3">
+                                <div class="flex justify-between items-center mb-1">
+                                    <label class="text-xs text-blue-800 font-bold">每頁欄數 (Columns)</label>
+                                    <span id="valCols" class="text-xs font-bold text-blue-700">3 欄</span>
+                                </div>
+                                <input type="range" id="cols" min="1" max="15" value="3" class="w-full" oninput="updateVal('valCols', this.value, ' 欄'); debounceRender()">
+                            </div>
+                            <div>
+                                <div class="flex justify-between items-center mb-1">
+                                    <label class="text-xs text-blue-800 font-bold">每頁列數 (Rows)</label>
+                                    <span id="valRows" class="text-xs font-bold text-blue-700">10 列</span>
+                                </div>
+                                <input type="range" id="rows" min="1" max="30" value="10" class="w-full" oninput="updateVal('valRows', this.value, ' 列'); debounceRender()">
+                            </div>
+                            <div class="mt-3 pt-2 border-t border-blue-200 text-center">
+                                <span class="text-xs text-gray-600">單頁可排版數量：</span>
+                                <span id="pageTotalCount" class="text-sm font-black text-blue-700">30</span>
+                                <span class="text-xs text-gray-600"> 組</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 尺寸與間距設定 -->
+                <div>
+                    <h3 class="font-bold text-gray-800 mb-3 flex items-center border-b pb-2">
+                        <span class="bg-gray-100 p-1 rounded mr-2">📏</span> 3. 尺寸與間距 (mm)
+                    </h3>
+                    
+                    <div class="space-y-4">
+                        <!-- 間距滑桿 -->
+                        <div>
+                            <div class="flex justify-between items-center mb-1">
+                                <label class="text-xs text-gray-600 font-medium">水平間距 (Gap X)</label>
+                                <span id="valGapX" class="text-xs font-bold text-blue-600">10 mm</span>
+                            </div>
+                            <input type="range" id="gapX" min="0" max="30" value="10" class="w-full" oninput="updateVal('valGapX', this.value, ' mm'); debounceRender()">
+                        </div>
+                        <div>
+                            <div class="flex justify-between items-center mb-1">
+                                <label class="text-xs text-gray-600 font-medium">垂直間距 (Gap Y)</label>
+                                <span id="valGapY" class="text-xs font-bold text-blue-600">5 mm</span>
+                            </div>
+                            <input type="range" id="gapY" min="0" max="30" value="5" class="w-full" oninput="updateVal('valGapY', this.value, ' mm'); debounceRender()">
+                        </div>
+
+                        <!-- 自動填滿控制 -->
+                        <div class="pt-2">
+                            <label class="flex items-center cursor-pointer bg-gray-50 p-2 rounded border hover:bg-gray-100 transition-colors">
+                                <input type="checkbox" id="autoFit" checked class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 mr-2" onchange="toggleAutoFit()">
+                                <span class="text-sm font-bold text-gray-700">✅ 自動調整以填滿版面</span>
+                            </label>
+                            <p class="text-[11px] text-gray-500 mt-1 leading-tight">勾選後條碼大小無法更改，將自動根據上述的欄列數與間距，計算出完美吻合紙張的最佳比例。</p>
+                        </div>
+
+                        <!-- 手動尺寸 (自動填滿時變灰) -->
+                        <div id="sizeControls" class="grid grid-cols-2 gap-3 opacity-50 pointer-events-none transition-opacity duration-300">
+                            <div>
+                                <label class="block text-xs text-gray-600 mb-1">強制寬度</label>
+                                <input type="number" id="bcWidth" value="45" class="w-full border rounded px-2 py-1 text-center bg-gray-100" oninput="debounceRender()" disabled>
+                            </div>
+                            <div>
+                                <label class="block text-xs text-gray-600 mb-1">強制高度</label>
+                                <input type="number" id="bcHeight" value="15" class="w-full border rounded px-2 py-1 text-center bg-gray-100" oninput="debounceRender()" disabled>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 匯出功能 -->
+                <div class="pb-6">
+                    <h3 class="font-bold text-gray-800 mb-3 flex items-center border-b pb-2">
+                        <span class="bg-gray-100 p-1 rounded mr-2">💾</span> 4. 匯出檔案
+                    </h3>
+                    
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btnPNG" onclick="exportImage('png')" class="bg-slate-700 hover:bg-slate-800 text-white py-2 rounded shadow transition-colors font-medium">PNG 圖檔</button>
+                        <button id="btnJPG" onclick="exportImage('jpg')" class="bg-slate-700 hover:bg-slate-800 text-white py-2 rounded shadow transition-colors font-medium">JPG 圖檔</button>
+                        <button id="btnPDF" onclick="exportPDF()" class="col-span-2 bg-red-600 hover:bg-red-700 text-white py-2.5 rounded shadow transition-colors font-bold text-base flex justify-center items-center">
+                            📄 匯出 PDF (列印首選)
+                        </button>
+                        <button id="btnDOCX" onclick="exportDOCX()" class="col-span-2 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded shadow transition-colors font-medium">
+                            📝 匯出 DOCX (Word)
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+    </main>
+
+    <!-- 浮動提示訊息 -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-xl transform transition-all duration-300 translate-y-20 opacity-0 z-50 flex items-center font-medium">
+        <span id="toastIcon" class="mr-2">ℹ️</span>
+        <span id="toastMsg">訊息</span>
+    </div>
+
+    <script>
+        // --- 1. 介面控制與初始化 ---
+        let leftOpen = true;
+        let rightOpen = true;
+
+        function toggleLeft() {
+            leftOpen = !leftOpen;
+            document.getElementById('sidebarL').style.width = leftOpen ? '20rem' : '0px';
+            document.getElementById('btnToggleL').style.left = leftOpen ? '20rem' : '0px';
+            document.getElementById('iconToggleL').innerHTML = leftOpen 
+                ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>'
+                : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>';
+            setTimeout(scalePreview, 300);
+        }
+
+        function toggleRight() {
+            rightOpen = !rightOpen;
+            document.getElementById('sidebarR').style.width = rightOpen ? '20rem' : '0px';
+            document.getElementById('btnToggleR').style.right = rightOpen ? '20rem' : '0px';
+            document.getElementById('iconToggleR').innerHTML = rightOpen 
+                ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>'
+                : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>';
+            setTimeout(scalePreview, 300);
+        }
+
+        function updateVal(id, val, suffix = '') {
+            document.getElementById(id).innerText = val + suffix;
+        }
+
+        function toggleAutoFit() {
+            const isAuto = document.getElementById('autoFit').checked;
+            const controls = document.getElementById('sizeControls');
+            document.getElementById('bcWidth').disabled = isAuto;
+            document.getElementById('bcHeight').disabled = isAuto;
+            
+            if (isAuto) {
+                controls.classList.add('opacity-50', 'pointer-events-none');
+            } else {
+                controls.classList.remove('opacity-50', 'pointer-events-none');
+            }
+            debounceRender();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('barcodeData').addEventListener('input', debounceRender);
+            window.addEventListener('resize', scalePreview);
+            
+            if (!document.getElementById('barcodeData').value) {
+                document.getElementById('barcodeData').value = "BOAI01\nBOAI02\nBOAI03\nBOAI04\nBOAI05\nBOAI06";
+            }
+            renderPreview();
+        });
+
+        function showMessage(msg, type = 'info') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMsg').innerText = msg;
+            document.getElementById('toastIcon').innerText = type === 'error' ? '❌' : (type === 'success' ? '✅' : 'ℹ️');
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3000);
+        }
+
+        // --- 2. 核心：等差數列產生器 ---
+        function generateSequence() {
+            const text = document.getElementById('barcodeData').value;
+            let lines = text.split('\n').map(l => l.trim()).filter(l => l);
+            if (lines.length < 3) return showMessage('請至少先輸入前三組資料！', 'error');
+
+            const regex = /^(.*?)(\d+)$/;
+            let m1 = lines[0].match(regex), m2 = lines[1].match(regex), m3 = lines[2].match(regex);
+
+            if (!m1 || !m2 || !m3 || m1[1] !== m2[1] || m2[1] !== m3[1]) {
+                return showMessage('前三組格式不一致或無數字結尾，無法判斷。', 'error');
+            }
+
+            let n1 = parseInt(m1[2], 10), n2 = parseInt(m2[2], 10), n3 = parseInt(m3[2], 10);
+            let d1 = n2 - n1, d2 = n3 - n2;
+
+            if (d1 !== d2) return showMessage('前三組的數字間隔不同，不是等差級數！', 'error');
+
+            let targetCount = parseInt(document.getElementById('autoCount').value) || 30;
+            if (targetCount > 100) targetCount = 100;
+
+            let padLength = m1[2].length;
+            let prefix = m1[1];
+            let result = [lines[0], lines[1], lines[2]];
+
+            let currentNum = n3;
+            for (let i = 3; i < targetCount; i++) {
+                currentNum += d1;
+                result.push(prefix + currentNum.toString().padStart(padLength, '0'));
+            }
+
+            document.getElementById('barcodeData').value = result.join('\n');
+            showMessage(`已自動補齊至 ${targetCount} 筆資料`, 'success');
+            renderPreview();
+        }
+
+        // --- 3. 預覽與自動填滿排版引擎 ---
+        let renderTimeout;
+        function debounceRender() {
+            clearTimeout(renderTimeout);
+            renderTimeout = setTimeout(renderPreview, 300);
+        }
+
+        function getProcessedData() {
+            let lines = document.getElementById('barcodeData').value.split('\n').map(l => l.trim()).filter(l => l);
+            lines = lines.slice(0, 100);
+            const cols = parseInt(document.getElementById('cols').value) || 3;
+            const repeatMode = parseInt(document.getElementById('repeatMode').value) || 1;
+            
+            if (repeatMode === 1) return lines;
+
+            let repeatedData = [];
+            for (let i = 0; i < lines.length; i += cols) {
+                let row = lines.slice(i, i + cols);
+                for (let r = 0; r < repeatMode; r++) repeatedData.push(...row);
+            }
+            return repeatedData;
+        }
+
+        function renderPreview() {
+            const container = document.getElementById('previewContainer');
+            container.innerHTML = '';
+            
+            const data = getProcessedData();
+            if (data.length === 0) return;
+
+            // 讀取 UI 參數
+            const isLandscape = document.getElementById('orientation').value === 'l';
+            const pageW = isLandscape ? 297 : 210;
+            const pageH = isLandscape ? 210 : 297;
+            
+            const cols = parseInt(document.getElementById('cols').value) || 3;
+            const rows = parseInt(document.getElementById('rows').value) || 10;
+            const margin = parseInt(document.getElementById('margin').value) || 0;
+            const gapX = parseInt(document.getElementById('gapX').value) || 0;
+            const gapY = parseInt(document.getElementById('gapY').value) || 0;
+            
+            // 更新單頁數量顯示
+            document.getElementById('pageTotalCount').innerText = cols * rows;
+
+            const maxPerPage = cols * rows;
+            const totalPages = Math.min(Math.ceil(data.length / maxPerPage), 10);
+
+            const isAutoFit = document.getElementById('autoFit').checked;
+            let bcWidth, bcHeight;
+
+            // 計算條碼實際寬高
+            if (isAutoFit) {
+                // 自動計算單一儲存格的寬高
+                bcWidth = (pageW - (margin * 2) - (gapX * (cols - 1))) / cols;
+                bcHeight = (pageH - (margin * 2) - (gapY * (rows - 1))) / rows;
+                
+                // 為了防止計算出現負數導致錯誤
+                bcWidth = Math.max(bcWidth, 10); 
+                bcHeight = Math.max(bcHeight, 5);
+
+                // 更新灰色的 input 數值讓使用者知道算出來是多少
+                document.getElementById('bcWidth').value = bcWidth.toFixed(1);
+                document.getElementById('bcHeight').value = bcHeight.toFixed(1);
+            } else {
+                bcWidth = parseFloat(document.getElementById('bcWidth').value) || 45;
+                bcHeight = parseFloat(document.getElementById('bcHeight').value) || 15;
+            }
+
+            for (let p = 0; p < totalPages; p++) {
+                const pageData = data.slice(p * maxPerPage, (p + 1) * maxPerPage);
+                
+                const pageDiv = document.createElement('div');
+                pageDiv.className = 'page-container flex-shrink-0';
+                pageDiv.style.width = `${pageW}mm`;
+                pageDiv.style.height = `${pageH}mm`;
+                pageDiv.style.padding = `${margin}mm`;
+                pageDiv.style.display = 'grid';
+                pageDiv.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+                pageDiv.style.gridTemplateRows = `repeat(${rows}, 1fr)`; // 強制撐滿高度
+                pageDiv.style.gap = `${gapY}mm ${gapX}mm`;
+                pageDiv.style.justifyItems = 'center';
+                pageDiv.style.alignItems = 'center';
+                
+                pageData.forEach(text => {
+                    const cell = document.createElement('div');
+                    cell.className = 'flex flex-col items-center justify-center w-full h-full overflow-hidden';
+                    
+                    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                    svg.style.width = `${bcWidth}mm`;
+                    svg.style.height = `${bcHeight}mm`;
+                    // 設定 none 才能完全延展並填滿我們計算出來的格子
+                    svg.setAttribute('preserveAspectRatio', 'none'); 
+                    
+                    cell.appendChild(svg);
+                    pageDiv.appendChild(cell);
+
+                    try {
+                        JsBarcode(svg, text, {
+                            displayValue: true,
+                            margin: 0,
+                            background: "transparent",
+                            fontSize: 16,
+                            textMargin: 2
+                        });
+                    } catch (e) {
+                        console.error('條碼生成錯誤:', text);
+                    }
+                });
+
+                container.appendChild(pageDiv);
+            }
+            
+            scalePreview();
+        }
+
+        function scalePreview() {
+            const wrapper = document.getElementById('previewWrapper');
+            const pages = document.querySelectorAll('.page-container');
+            if (pages.length === 0) return;
+
+            const isLandscape = document.getElementById('orientation').value === 'l';
+            const pagePhysicalW = isLandscape ? 297 : 210;
+            const pagePhysicalH = isLandscape ? 210 : 297;
+
+            const availableWidth = wrapper.clientWidth - 60; // 預留邊距
+            const targetPx = pagePhysicalW * 3.78; // 近似 px (96dpi)
+            
+            let scale = 1;
+            if (availableWidth < targetPx) {
+                scale = availableWidth / targetPx;
+            }
+            
+            pages.forEach(p => {
+                p.style.transform = `scale(${scale})`;
+                p.style.marginBottom = `-${(pagePhysicalH * 3.78) * (1 - scale) - 20}px`; 
+            });
+        }
+
+        // --- 4. 匯出引擎 ---
+        function prepareForExport() {
+            document.getElementById('previewContainer').classList.add('exporting');
+            document.querySelectorAll('.page-container').forEach(p => {
+                p.style.transform = 'none';
+                p.style.marginBottom = '20px';
+            });
+        }
+
+        async function exportImage(format) {
+            const pages = document.querySelectorAll('.page-container');
+            if (pages.length === 0) return showMessage('沒有內容', 'error');
+
+            const btn = document.getElementById(`btn${format.toUpperCase()}`);
+            const oldText = btn.innerText;
+            btn.innerText = '處理中...';
+            prepareForExport();
+
+            try {
+                for (let i = 0; i < pages.length; i++) {
+                    const canvas = await html2canvas(pages[i], { scale: 2 });
+                    const link = document.createElement('a');
+                    link.download = `Barcode_Page_${i+1}.${format}`;
+                    link.href = canvas.toDataURL(`image/${format === 'jpg' ? 'jpeg' : 'png'}`, 1.0);
+                    link.click();
+                }
+                showMessage('圖片匯出成功', 'success');
+            } catch (e) { showMessage('圖片匯出失敗', 'error'); }
+            
+            btn.innerText = oldText;
+            document.getElementById('previewContainer').classList.remove('exporting');
+            scalePreview();
+        }
+
+        async function exportPDF() {
+            if (typeof window.jspdf === 'undefined') return showMessage('PDF工具載入中', 'error');
+            const { jsPDF } = window.jspdf;
+            const pages = document.querySelectorAll('.page-container');
+            if (pages.length === 0) return showMessage('沒有內容', 'error');
+
+            const btn = document.getElementById('btnPDF');
+            const oldText = btn.innerText;
+            btn.innerText = '處理中...';
+            prepareForExport();
+
+            const isLandscape = document.getElementById('orientation').value === 'l';
+            const pageW = isLandscape ? 297 : 210;
+            const pageH = isLandscape ? 210 : 297;
+
+            try {
+                const pdf = new jsPDF(isLandscape ? 'l' : 'p', 'mm', 'a4');
+                for (let i = 0; i < pages.length; i++) {
+                    if (i > 0) pdf.addPage();
+                    const canvas = await html2canvas(pages[i], { scale: 2, useCORS: true });
+                    const imgData = canvas.toDataURL('image/jpeg', 1.0);
+                    pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH);
+                }
+                pdf.save('Barcodes_Export.pdf');
+                showMessage('PDF匯出成功', 'success');
+            } catch (e) { showMessage('PDF匯出失敗', 'error'); }
+
+            btn.innerText = oldText;
+            document.getElementById('previewContainer').classList.remove('exporting');
+            scalePreview();
+        }
+
+        async function exportDOCX() {
+            if (typeof docx === 'undefined') return showMessage('DOCX工具載入中', 'error');
+            const btn = document.getElementById('btnDOCX');
+            const oldText = btn.innerText;
+            btn.innerText = '處理中...';
+
+            try {
+                const { Document, Packer, Paragraph, Table, TableRow, TableCell, ImageRun, WidthType, BorderStyle, AlignmentType, convertMillimetersToTwip, PageOrientation } = docx;
+                const data = getProcessedData();
+                const cols = parseInt(document.getElementById('cols').value);
+                const wMM = parseFloat(document.getElementById('bcWidth').value);
+                const hMM = parseFloat(document.getElementById('bcHeight').value);
+                const isLandscape = document.getElementById('orientation').value === 'l';
+                const margin = parseInt(document.getElementById('margin').value);
+
+                const getBase64Barcode = (text) => {
+                    const canvas = document.createElement('canvas');
+                    JsBarcode(canvas, text, { displayValue: true, margin: 0, fontSize: 16 });
+                    return canvas.toDataURL('image/png').replace(/^data:image\/(png|jpg);base64,/, "");
+                };
+
+                let rows = [];
+                for(let i = 0; i < data.length; i += cols) {
+                    let rowCells = [];
+                    for(let c = 0; c < cols; c++) {
+                        let text = data[i+c];
+                        if (text) {
+                            let uint8Array = Uint8Array.from(atob(getBase64Barcode(text)), c => c.charCodeAt(0));
+                            rowCells.push(new TableCell({
+                                children: [
+                                    new Paragraph({
+                                        children: [
+                                            new ImageRun({
+                                                data: uint8Array,
+                                                transformation: { width: wMM * 3.78, height: hMM * 3.78 }
+                                            })
+                                        ],
+                                        alignment: AlignmentType.CENTER
+                                    })
+                                ],
+                                borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE } },
+                                margins: { top: 100, bottom: 100 }
+                            }));
+                        } else {
+                            rowCells.push(new TableCell({ children: [], borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE } } }));
+                        }
+                    }
+                    rows.push(new TableRow({ children: rowCells }));
+                }
+
+                const doc = new Document({
+                    sections: [{
+                        properties: {
+                            page: {
+                                size: {
+                                    width: isLandscape ? convertMillimetersToTwip(297) : convertMillimetersToTwip(210),
+                                    height: isLandscape ? convertMillimetersToTwip(210) : convertMillimetersToTwip(297),
+                                    orientation: isLandscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT
+                                },
+                                margin: {
+                                    top: convertMillimetersToTwip(margin),
+                                    right: convertMillimetersToTwip(margin),
+                                    bottom: convertMillimetersToTwip(margin),
+                                    left: convertMillimetersToTwip(margin),
+                                }
+                            }
+                        },
+                        children: [
+                            new Table({
+                                rows: rows,
+                                width: { size: 100, type: WidthType.PERCENTAGE },
+                                borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE }, insideHorizontal: { style: BorderStyle.NONE }, insideVertical: { style: BorderStyle.NONE } }
+                            })
+                        ]
+                    }]
+                });
+
+                const blob = await Packer.toBlob(doc);
+                const link = document.createElement('a');
+                link.download = 'Barcodes_Export.docx';
+                link.href = URL.createObjectURL(blob);
+                link.click();
+                showMessage('Word檔匯出成功', 'success');
+            } catch (e) {
+                console.error(e);
+                showMessage('Word檔匯出失敗', 'error');
+            }
+            btn.innerText = oldText;
+        }
+    </script>
+</body>
+</html>
